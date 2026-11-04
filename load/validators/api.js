@@ -34,6 +34,9 @@ export function checkCard(response, name, field) {
   });
 }
 
-export function checkStatus(response, name, status) {
-  return check(response, { [`${name}: ${status}`]: (r) => r.status === status });
+// Запись: успешный код или отказ по правилам варианта — оба ответа правильные.
+export function checkWrite(response, name, status) {
+  return check(response, {
+    [`${name}: ${status} или отказ 409`]: (r) => r.status === status || r.status === 409,
+  });
 }

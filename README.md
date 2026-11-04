@@ -54,6 +54,9 @@
 | POSTGRES_USER     | пользователь базы данных                          | library                |
 | POSTGRES_PASSWORD | пароль базы данных                                | changeme               |
 | SECRET_KEY        | ключ подписи сеансовой куки                       | changeme               |
+| API_WORKERS       | число процессов сервиса (по умолчанию 1)          | 1                      |
+| DB_POOL_SIZE      | постоянных соединений в пуле одного процесса      | 10                     |
+| DB_MAX_OVERFLOW   | дополнительных соединений сверх пула              | 10                     |
 
 ## Проверка работоспособности
 
@@ -70,26 +73,40 @@
 
 ## Нагрузочные тесты
 
-Тесты k6 лежат в `load/` и запускаются одноразовым контейнером в сети стенда.
-Профиль нагрузки — смена библиотекаря: журнал выдач, поиск и карточки книг и
-читателей, сводка, выдача с возвратом; доли действий заданы в
-`load/scenarios/profile.js`. Испытание проводится на рабочем наполнении.
+Тесты k6 лежат в каталоге [load/](load/) и запускаются одноразовым контейнером в
+сети стенда. Профиль нагрузки — смена библиотекаря, вес каждой операции задан в
+[load/scenarios/profile.js](load/scenarios/profile.js), сумма весов — 100. Модель
+нагрузки открытая: частота в запросах в секунду не зависит от ответов сервиса.
+Вход выполняется один раз до нагрузки и в результаты не попадает.
 
-    # проверочный прогон: каждое действие профиля один раз
+Перед каждым испытанием база наполняется заново: операции записи добавляют данные.
+
+    docker compose exec api python db/manage.py seed work
+
+Проверочный прогон — каждая операция профиля один раз:
+
     docker compose run --rm k6 run /load/tests/smoke.test.js
-    # одна ступень открытой нагрузки: RATE действий в секунду
-    docker compose run --rm k6 run -e RATE=100 -e DURATION=30s /load/tests/open-step.test.js
-    # разгон пятью ступенями от START_RATE до PEAK_RATE
-    docker compose run --rm k6 run -e START_RATE=5 -e PEAK_RATE=80 /load/tests/ramp.test.js
 
-Критерий — p95 действий профиля меньше `LIMIT_MS` (500 мс) и меньше 1 % ошибок;
-`-e EXCLUDE=loans,loans_filter` убирает действия из смеси. Действие «выдача и
-возврат» добавляет в базу закрытые выдачи, поэтому перед каждой ступенью база
-наполняется заново (`python db/manage.py seed work`).
+Ступень смешанного профиля и ступень самой тяжёлой операции (журнал выдач):
+
+    docker compose run --rm k6 run -e SCENARIO=mixed -e RATE=64 -e DURATION=30s /load/tests/load.test.js
+    docker compose run --rm k6 run -e SCENARIO=heavy -e RATE=64 -e DURATION=30s /load/tests/load.test.js
+
+Порог записан в тесте: p95 меньше 500 мс и меньше 1 % ошибок. Отказы по правилам
+(экземпляр уже выдан, выдача уже закрыта, код 409) — ожидаемые ответы, ошибками
+не считаются. `-e EXCLUDE=loans,loans_filter` убирает операции из смеси.
 
 Профиль сервиса под нагрузкой снимается py-spy, он установлен в образе:
 
-    docker compose exec api py-spy record --pid 1 --duration 10 --nonblocking --function --output /tmp/profile.svg
+    docker compose exec api py-spy record --pid 1 --duration 12 --nonblocking --output /tmp/profile.svg
+
+Опыт с настройкой меняет один параметр запуска, код не трогается. Значения по
+умолчанию: `API_WORKERS=1`, `DB_POOL_SIZE=10`, `DB_MAX_OVERFLOW=10`. После опыта
+сервис пересоздаётся без этих переменных.
+
+    API_WORKERS=2 docker compose up -d api
+    DB_POOL_SIZE=30 docker compose up -d api
+    docker compose up -d api
 
 ## Программный интерфейс
 

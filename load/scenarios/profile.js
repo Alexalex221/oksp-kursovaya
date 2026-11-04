@@ -1,22 +1,25 @@
 import http from "k6/http";
 import exec from "k6/execution";
+import { Counter } from "k6/metrics";
 
 import { BASE } from "../config.js";
-import { checkCard, checkPage, checkStatus } from "../validators/api.js";
+import { checkCard, checkPage, checkWrite } from "../validators/api.js";
 
-// Профиль нагрузки: смена библиотекаря на абонементе. Одна итерация — одно
-// действие библиотекаря, действие выбирается случайно с весом из таблицы.
-// Веса — доли действий за смену, в сумме 100.
+// Профиль нагрузки: смена библиотекаря на абонементе. Вес — доля операции в общем
+// потоке запросов, сумма весов — 100. Одна итерация — один запрос. Обоснование
+// весов — в отчёте; после второго этапа профиль не меняется.
 export const PROFILE = [
-  { op: "loans", weight: 25, run: loans },                 // журнал выдач, первые страницы
-  { op: "loans_filter", weight: 15, run: loansFiltered },  // журнал с фильтром
-  { op: "books_search", weight: 15, run: booksSearch },    // поиск книги
-  { op: "book_card", weight: 10, run: bookCard },          // карточка книги
-  { op: "readers_search", weight: 8, run: readersSearch }, // поиск читателя
-  { op: "reader_card", weight: 10, run: readerCard },      // карточка читателя
-  { op: "loan_card", weight: 7, run: loanCard },           // карточка выдачи
-  { op: "summary", weight: 5, run: summary },              // сводка
-  { op: "issue_return", weight: 5, run: issueReturn },     // выдача и возврат
+  { op: "loans", weight: 22, run: loans },                 // журнал: основной экран, открывается после каждого действия
+  { op: "loans_filter", weight: 12, run: loansFiltered },  // журнал с фильтром: выдачи читателя или книги
+  { op: "books_search", weight: 18, run: booksSearch },    // книгу ищут чаще, чем берут
+  { op: "book_card", weight: 12, run: bookCard },          // проверка свободного экземпляра перед выдачей
+  { op: "readers_search", weight: 8, run: readersSearch }, // читателя находят по ФИО
+  { op: "reader_card", weight: 10, run: readerCard },      // проверка просрочки и штрафа перед выдачей
+  { op: "loan_card", weight: 5, run: loanCard },           // подробности выдачи из журнала
+  { op: "issue", weight: 6, run: issue },                  // выдача
+  { op: "return", weight: 5, run: giveBack },              // возврат: чуть реже выдачи, часть книг на руках
+  { op: "summary", weight: 1, run: summary },              // сводку смотрят несколько раз за день
+  { op: "me", weight: 1, run: me },                        // учётная запись: раз за сеанс при открытии интерфейса
 ];
 
 // Объём рабочего наполнения: идентификаторы берутся из этих диапазонов.
@@ -30,11 +33,48 @@ const READER_WORDS = ["Иван", "Анна", "Петров", "Соколов", 
   "Ольга", "Козлов", "Дмитрий", "Егоров"];
 const STATUSES = ["active", "overdue", "returned"];
 
-// Опыт с урезанным профилем: -e EXCLUDE=loans,loans_filter убирает действия
-// из смеси, остальные сохраняют свои веса относительно друг друга.
+// Отказы по правилам варианта: экземпляр уже выдан, выдача уже закрыта.
+const refusals = new Counter("rule_refusals");
+
+// Код 409 — правильный ответ, а не ошибка: в http_req_failed он не попадает.
+const expectRefusal = http.expectedStatuses({ min: 200, max: 299 }, 409);
+
+// Расписание: сто ячеек с операциями в перемешанном порядке. Номер итерации выбирает
+// ячейку, поэтому доли операций точные, а каждая выдача и каждый возврат получают
+// свой порядковый номер даже в разных виртуальных пользователях.
+function buildSchedule(active) {
+  const slots = [];
+  for (const p of active) {
+    for (let i = 0; i < p.weight; i++) slots.push({ p, ordinal: i });
+  }
+  let seed = 20261104; // постоянное зерно: порядок одинаков во всех прогонах
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = slots.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  return slots;
+}
+
+// Опыт с урезанным профилем: -e EXCLUDE=loans,loans_filter убирает операции из смеси.
 const EXCLUDE = (__ENV.EXCLUDE || "").split(",").filter((s) => s);
 const ACTIVE = PROFILE.filter((p) => !EXCLUDE.includes(p.op));
-const TOTAL = ACTIVE.reduce((s, p) => s + p.weight, 0);
+const SCHEDULE = buildSchedule(ACTIVE);
+
+// Сколько выдач и возвратов будет за ступень: столько записей готовит setup().
+export function writesNeeded(rate, seconds) {
+  const need = (op) => {
+    const p = ACTIVE.find((x) => x.op === op);
+    if (!p) return 0;
+    return Math.ceil((rate * seconds * p.weight) / SCHEDULE.length) + p.weight;
+  };
+  return { issues: need("issue"), returns: need("return") };
+}
 
 function pick(list) {
   return list[Math.floor(Math.random() * list.length)];
@@ -48,7 +88,15 @@ function get(path, op) {
   return http.get(`${BASE}${path}`, { tags: { operation: op, profile: "librarian" } });
 }
 
-function loans() {
+function post(path, body, op) {
+  return http.post(`${BASE}${path}`, body, {
+    headers: { "Content-Type": "application/json" },
+    responseCallback: expectRefusal,
+    tags: { operation: op, profile: "librarian" },
+  });
+}
+
+export function loans() {
   const page = 1 + Math.floor(Math.random() * 3);
   checkPage(get(`/api/loans?page=${page}`, "loans"), "журнал");
 }
@@ -86,37 +134,38 @@ function summary() {
   checkCard(get("/api/summary", "summary"), "сводка", "top_books");
 }
 
-// Выдача свободного экземпляра и сразу возврат: в базе прибавляется одна
-// закрытая выдача, экземпляр остаётся свободным для следующих итераций.
-// Пары «экземпляр — читатель» подготовлены в setup() и берутся по кругу,
-// поэтому одновременные итерации не выдают один экземпляр дважды.
-function issueReturn(data) {
-  const i = exec.scenario.iterationInTest % data.pairs.length;
-  const pair = data.pairs[i];
-  const tags = { operation: "issue", profile: "librarian" };
-  const issued = http.post(
-    `${BASE}/api/loans`,
-    JSON.stringify({ copy_id: pair.copy, reader_id: pair.reader }),
-    { headers: { "Content-Type": "application/json" }, tags },
-  );
-  if (!checkStatus(issued, "выдача", 201)) return;
-  const back = http.post(`${BASE}/api/loans/${issued.json("id")}/return`, null, {
-    tags: { operation: "return", profile: "librarian" },
+function me() {
+  checkCard(get("/api/me", "me"), "учётная запись", "login");
+}
+
+// Выдача: свой свободный экземпляр на каждую итерацию. Если экземпляры подготовленного
+// списка кончились и он пошёл по кругу, сервис законно ответит отказом 409.
+function issue(data, n) {
+  const body = JSON.stringify({
+    copy_id: data.copies[n % data.copies.length],
+    reader_id: data.readers[n % data.readers.length],
   });
-  checkStatus(back, "возврат", 200);
+  const r = post("/api/loans", body, "issue");
+  checkWrite(r, "выдача", 201);
+  if (r.status === 409) refusals.add(1);
 }
 
-// Одно действие библиотекаря по весам профиля.
+// Возврат: своя незакрытая выдача из наполнения на каждую итерацию.
+function giveBack(data, n) {
+  const r = post(`/api/loans/${data.loans[n % data.loans.length]}/return`, null, "return");
+  checkWrite(r, "возврат", 200);
+  if (r.status === 409) refusals.add(1);
+}
+
+// Смешанный сценарий: одна итерация — один запрос очередной операции расписания.
 export function librarianStep(data) {
-  let r = Math.random() * TOTAL;
-  for (const p of ACTIVE) {
-    r -= p.weight;
-    if (r < 0) return p.run(data);
-  }
-  return ACTIVE[ACTIVE.length - 1].run(data);
+  const i = exec.scenario.iterationInTest;
+  const { p, ordinal } = SCHEDULE[i % SCHEDULE.length];
+  const cycle = Math.floor(i / SCHEDULE.length);
+  return p.run(data, cycle * p.weight + ordinal);
 }
 
-// Одно действие заданного вида — для проверочного прогона.
+// Одна операция заданного вида — для проверочного прогона.
 export function runOperation(op, data) {
-  return PROFILE.find((p) => p.op === op).run(data);
+  return PROFILE.find((p) => p.op === op).run(data, 0);
 }

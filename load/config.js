@@ -1,6 +1,6 @@
-// Общие параметры нагрузочных тестов k6.
-// Любое значение переопределяется флагом -e без правки исходников:
-//   docker compose run --rm k6 run -e RATE=40 /load/tests/open-step.test.js
+// Общие параметры нагрузочных тестов k6. Частота и длительность ступени
+// задаются при запуске, без правки исходников:
+//   docker compose run --rm k6 run -e SCENARIO=mixed -e RATE=64 -e DURATION=30s /load/tests/load.test.js
 
 export const BASE = __ENV.BASE || "http://api:8000";
 
@@ -8,14 +8,14 @@ export const BASE = __ENV.BASE || "http://api:8000";
 export const USER = __ENV.USER || "librarian";
 export const PASSWORD = __ENV.PASSWORD || "librarian";
 
-// Критерий приёмки: 95 % операций профиля укладываются в LIMIT_MS.
-export const LIMIT_MS = Number(__ENV.LIMIT_MS || 500);
-
-// Ступень открытой нагрузки: RATE операций профиля в секунду в течение DURATION.
+// Ступень открытой нагрузки: RATE запросов в секунду в течение DURATION.
+export const SCENARIO = __ENV.SCENARIO || "mixed"; // mixed — смешанный, heavy — самая тяжёлая операция
 export const RATE = Number(__ENV.RATE || 2);
-export const DURATION = __ENV.DURATION || "10s";
+export const DURATION = __ENV.DURATION || "30s";
 
-// Разгон: от START_RATE до PEAK_RATE пятью ступенями по STEP_TIME.
-export const START_RATE = Number(__ENV.START_RATE || 5);
-export const PEAK_RATE = Number(__ENV.PEAK_RATE || 80);
-export const STEP_TIME = __ENV.STEP_TIME || "10s";
+// Длительность ступени в секундах: из неё считается, сколько данных подготовить.
+export function durationSeconds(value = DURATION) {
+  const m = /^(\d+)(s|m)$/.exec(value);
+  if (!m) throw new Error(`DURATION: ожидается вид 30s или 1m, получено ${value}`);
+  return Number(m[1]) * (m[2] === "m" ? 60 : 1);
+}

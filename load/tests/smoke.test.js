@@ -1,7 +1,7 @@
-// Проверочный прогон: каждое действие профиля один раз. Должны пройти все
+// Проверочный прогон: каждая операция профиля один раз. Должны пройти все
 // проверки — значит, сценарий ходит в нужные операции под нужной учётной записью.
 import { login, useSession } from "../flows/auth.js";
-import { freePairs } from "../flows/pairs.js";
+import { prepare } from "../flows/pairs.js";
 import { PROFILE, runOperation } from "../scenarios/profile.js";
 
 export const options = {
@@ -11,7 +11,7 @@ export const options = {
 };
 
 export function setup() {
-  return { ...login(), pairs: freePairs(5) };
+  return { ...login(), ...prepare(5, 5) };
 }
 
 export default function (data) {
