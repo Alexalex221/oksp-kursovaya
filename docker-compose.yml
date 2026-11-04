@@ -46,13 +46,12 @@ services:
 
   # Нагрузочные тесты: одноразовый контейнер, запускается по требованию
   # (docker compose run --rm k6 run /load/tests/...), в той же сети, что и сервис.
+  # depends_on нет: иначе run пересоздал бы api и сбросил параметры опыта с настройкой.
   k6:
     image: grafana/k6:0.55.0
     profiles: ["load"]
     volumes:
       - ./load:/load
-    depends_on:
-      - api
 
 volumes:
   db-data:
