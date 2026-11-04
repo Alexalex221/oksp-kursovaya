@@ -25,10 +25,14 @@ services:
 
   api:
     build: ./api
+    # Число процессов и пул задаются при запуске: опыт с настройкой идёт без правки кода.
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${API_WORKERS:-1}
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-library}:${POSTGRES_PASSWORD:-changeme}@db:5432/${PREFIX:-aleksandr_alekseenko}
       DB_SCHEMA: ${PREFIX:-aleksandr_alekseenko}
       SECRET_KEY: ${SECRET_KEY:-changeme}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
     ports:
       - "${APP_PORT:-8081}:8000"
     # py-spy подключается к процессу сервиса снаружи: нужно право ptrace

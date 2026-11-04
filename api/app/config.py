@@ -8,6 +8,10 @@ class Settings(BaseSettings):
     db_schema: str = "aleksandr_alekseenko"
     secret_key: str = "changeme"
 
+    # Пул соединений с базой на один процесс сервиса: параметры опыта с настройкой.
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
+
     # Правила выдачи: срок в днях и штраф в рублях за каждый день просрочки.
     loan_days: int = 14
     fine_per_day: int = 10

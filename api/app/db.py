@@ -4,7 +4,8 @@ from app.config import settings
 
 engine = create_async_engine(
     settings.database_url,
-    pool_size=10,
+    pool_size=settings.db_pool_size,
+    max_overflow=settings.db_max_overflow,
     connect_args={"server_settings": {"search_path": settings.db_schema}},
 )
 
