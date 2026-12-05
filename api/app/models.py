@@ -38,6 +38,17 @@ class Book(Base):
     genre: Mapped[str]
 
 
+class BookFile(Base):
+    __tablename__ = "book_files"
+
+    book_id: Mapped[int] = mapped_column(ForeignKey("books.id"), primary_key=True)
+    kind: Mapped[str] = mapped_column(primary_key=True)
+    content_type: Mapped[str]
+    size: Mapped[int]
+    sha256: Mapped[str]
+    data: Mapped[bytes] = mapped_column(deferred=True)
+
+
 class Copy(Base):
     __tablename__ = "copies"
 

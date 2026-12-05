@@ -7,8 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import services
 from app.auth import authenticate, current_account
+from app.config import settings
 from app.db import get_session
 from app.models import Account
+
+FileKind = Literal["cover", "scan"]
 
 router = APIRouter(prefix="/api")
 
@@ -130,6 +133,55 @@ async def book_card(
     _: Account = Depends(current_account),
 ):
     return await services.book_card(session, book_id)
+
+
+@router.get("/books/{book_id}/files/{kind}")
+async def book_file(
+    book_id: int,
+    kind: FileKind,
+    session: AsyncSession = Depends(get_session),
+    _: Account = Depends(current_account),
+):
+    meta, data = await services.get_book_file(session, book_id, kind)
+    return Response(
+        content=data,
+        media_type=meta["content_type"],
+        headers={"Content-Disposition": f'inline; filename="{services.file_name(meta, book_id)}"'},
+    )
+
+
+async def read_body(request: Request, limit: int) -> bytes:
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail="файл больше допустимого размера")
+    chunks, total = [], 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(status_code=413, detail="файл больше допустимого размера")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@router.put("/books/{book_id}/files/{kind}")
+async def put_book_file(
+    book_id: int,
+    kind: FileKind,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+    _: Account = Depends(current_account),
+):
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type not in services.FILE_TYPES[kind]:
+        allowed = ", ".join(services.FILE_TYPES[kind])
+        raise HTTPException(status_code=415, detail=f"недопустимый тип файла, ожидается {allowed}")
+    data = await read_body(request, settings.max_file_bytes)
+    if not data:
+        raise HTTPException(status_code=422, detail="пустой файл")
+    meta, created = await services.put_book_file(session, book_id, kind, content_type, data)
+    response.status_code = 201 if created else 200
+    return meta
 
 
 @router.get("/summary")
