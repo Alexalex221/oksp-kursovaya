@@ -1,14 +1,22 @@
 """Операции над данными библиотеки. Общие для программного интерфейса и страниц."""
 
+import hashlib
 from datetime import date
 
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from app import rules
-from app.models import Book, Copy, Loan, Reader
+from app.models import Book, BookFile, Copy, Loan, Reader
 
 LOAN_STATUSES = ("active", "overdue", "returned")
+
+FILE_TYPES = {
+    "cover": ("image/png", "image/jpeg"),
+    "scan": ("image/png", "image/jpeg", "application/pdf"),
+}
+FILE_EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "application/pdf": "pdf"}
 
 
 class NotFound(Exception):
@@ -224,7 +232,54 @@ async def book_card(session: AsyncSession, book_id: int) -> dict:
             }
         return item
 
-    return {**book_out(book), "loans_total": loans_total, "copies": [copy_out(c) for c in copies]}
+    files = await session.scalars(select(BookFile).where(BookFile.book_id == book_id).order_by(BookFile.kind))
+    return {
+        **book_out(book),
+        "loans_total": loans_total,
+        "copies": [copy_out(c) for c in copies],
+        "files": {f.kind: file_out(f) for f in files},
+    }
+
+
+def file_out(f: BookFile) -> dict:
+    return {
+        "kind": f.kind,
+        "content_type": f.content_type,
+        "size": f.size,
+        "sha256": f.sha256,
+        "url": f"/api/books/{f.book_id}/files/{f.kind}",
+    }
+
+
+def file_name(f: dict, book_id: int) -> str:
+    return f"book-{book_id}-{f['kind']}.{FILE_EXTENSIONS.get(f['content_type'], 'bin')}"
+
+
+async def get_book_file(session: AsyncSession, book_id: int, kind: str) -> tuple[dict, bytes]:
+    f = await session.scalar(
+        select(BookFile).options(undefer(BookFile.data)).where(BookFile.book_id == book_id, BookFile.kind == kind)
+    )
+    if f is None:
+        raise NotFound("файл не найден")
+    return file_out(f), f.data
+
+
+async def put_book_file(
+    session: AsyncSession, book_id: int, kind: str, content_type: str, data: bytes
+) -> tuple[dict, bool]:
+    if await session.scalar(select(Book.id).where(Book.id == book_id).with_for_update()) is None:
+        raise NotFound("книга не найдена")
+    f = await session.get(BookFile, (book_id, kind))
+    created = f is None
+    if created:
+        f = BookFile(book_id=book_id, kind=kind)
+        session.add(f)
+    f.content_type = content_type
+    f.size = len(data)
+    f.sha256 = hashlib.sha256(data).hexdigest()
+    f.data = data
+    await session.commit()
+    return file_out(f), created
 
 
 async def summary(session: AsyncSession, top: int = 10) -> dict:

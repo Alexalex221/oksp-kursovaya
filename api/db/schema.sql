@@ -52,3 +52,13 @@ CREATE TABLE IF NOT EXISTS loans (
     CHECK (due_on >= issued_on),
     CHECK (returned_on IS NULL OR returned_on >= issued_on)
 );
+
+CREATE TABLE IF NOT EXISTS book_files (
+    book_id      integer NOT NULL REFERENCES books (id),
+    kind         text NOT NULL CHECK (kind IN ('cover', 'scan')),
+    content_type text NOT NULL,
+    size         integer NOT NULL,
+    sha256       text NOT NULL,
+    data         bytea NOT NULL,
+    PRIMARY KEY (book_id, kind)
+);
