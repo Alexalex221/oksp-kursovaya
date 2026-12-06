@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     loan_days: int = 14
     fine_per_day: int = 10
 
+    max_file_bytes: int = 10 * 1024 * 1024
+
     # Дата, относительно которой строится наполнение. Фиксирована, чтобы
     # повторный запуск давал те же данные.
     seed_base_date: date = date(2026, 10, 1)
