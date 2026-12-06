@@ -4,6 +4,7 @@
     python db/manage.py seed small    малое наполнение (сотни выдач)
     python db/manage.py seed work     рабочее наполнение (100 000 выдач)
     python db/manage.py counts        число записей по таблицам
+    python db/manage.py files         объём файлов книг в базе
 """
 
 import asyncio
@@ -18,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.config import settings  # noqa: E402
 from db import seed  # noqa: E402
 
-TABLES = ["accounts", "readers", "books", "copies", "loans"]
+TABLES = ["accounts", "readers", "books", "copies", "loans", "book_files"]
 
 
 def schema_name() -> str:
@@ -42,6 +43,20 @@ async def counts(conn: asyncpg.Connection) -> dict[str, int]:
     return {t: await conn.fetchval(f"SELECT count(*) FROM {t}") for t in TABLES}
 
 
+async def file_volume(conn: asyncpg.Connection) -> dict[str, int]:
+    row = await conn.fetchrow(
+        """
+        SELECT count(*) FILTER (WHERE kind = 'cover') AS covers,
+               count(*) FILTER (WHERE kind = 'scan') AS scans,
+               coalesce(sum(size), 0) AS declared_bytes,
+               coalesce(sum(octet_length(data)), 0) AS bytes_in_rows,
+               pg_total_relation_size('book_files') AS table_on_disk
+        FROM book_files
+        """
+    )
+    return dict(row)
+
+
 async def main(argv: list[str]) -> None:
     if not argv:
         raise SystemExit(__doc__)
@@ -57,6 +72,9 @@ async def main(argv: list[str]) -> None:
         elif argv[0] == "counts":
             for table, n in (await counts(conn)).items():
                 print(f"{table:<10}{n:>10}")
+        elif argv[0] == "files":
+            for name, n in (await file_volume(conn)).items():
+                print(f"{name:<16}{n:>14}")
         else:
             raise SystemExit(__doc__)
     finally:
