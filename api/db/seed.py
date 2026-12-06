@@ -12,6 +12,7 @@ from datetime import date, timedelta
 
 from app.config import settings
 from app.security import hash_password
+from db import files
 
 SEED = 20260917
 
@@ -25,11 +26,13 @@ class Size:
     books: int
     copies: int
     loans: int
+    covers: int
+    scans: int
 
 
 SIZES = {
-    "small": Size(readers=50, books=100, copies=200, loans=300),
-    "work": Size(readers=3_000, books=10_000, copies=30_000, loans=100_000),
+    "small": Size(readers=50, books=100, copies=200, loans=300, covers=5, scans=2),
+    "work": Size(readers=3_000, books=10_000, copies=30_000, loans=100_000, covers=300, scans=30),
 }
 
 # Выдачи распределяются по двум последним годам.
@@ -209,7 +212,17 @@ def generate(size_name: str) -> dict[str, list[tuple]]:
         "books": book_rows(rng, size),
         "copies": copies,
         "loans": loan_rows(rng, size, copies, weights, base),
+        "book_files": file_rows(size),
     }
+
+
+def file_rows(size: Size) -> list[tuple]:
+    rows = []
+    for kind, count in (("cover", size.covers), ("scan", size.scans)):
+        for book_id in range(1, count + 1):
+            content_type, data, sha256 = files.make(kind, book_id)
+            rows.append((book_id, kind, content_type, len(data), sha256, data))
+    return rows
 
 
 COLUMNS = {
@@ -218,17 +231,19 @@ COLUMNS = {
     "books": ["id", "title", "author", "isbn", "published_year", "genre"],
     "copies": ["id", "book_id", "inventory_no", "shelf", "acquired_on"],
     "loans": ["id", "copy_id", "reader_id", "issued_on", "due_on", "returned_on"],
+    "book_files": ["book_id", "kind", "content_type", "size", "sha256", "data"],
 }
 
 
 async def load(conn, size_name: str) -> None:
     data = generate(size_name)
     async with conn.transaction():
-        await conn.execute("TRUNCATE loans, copies, books, readers, accounts RESTART IDENTITY")
+        await conn.execute("TRUNCATE book_files, loans, copies, books, readers, accounts RESTART IDENTITY")
         for table in ["accounts", "readers", "books", "copies", "loans"]:
             await conn.copy_records_to_table(table, records=data[table], columns=COLUMNS[table])
             # Последовательность продолжает нумерацию после загруженных строк.
             await conn.execute(
                 f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), (SELECT max(id) FROM {table}))"
             )
+        await conn.copy_records_to_table("book_files", records=data["book_files"], columns=COLUMNS["book_files"])
     await conn.execute("ANALYZE")
