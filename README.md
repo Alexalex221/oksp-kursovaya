@@ -43,6 +43,15 @@
 | books    |   100 |  10 000 |
 | copies   |   200 |  30 000 |
 | loans    |   300 | 100 000 |
+| book_files |   7 |     330 |
+
+Файлы книг — тестовый набор: обложка (PNG 400×600, около 220 КБ) у первых
+300 книг и скан титульного листа (PNG 1240×1754, около 1,3 МБ) у первых 30
+книг, в малом наполнении — 5 обложек и 2 скана. Каждый файл строится из номера
+книги и постоянного зерна (`db/files.py`), поэтому контрольная сумма файла не
+меняется от запуска к запуску. Объём файлов в базе:
+
+    docker compose exec api python db/manage.py files
 
 ## Переменные окружения
 
@@ -125,7 +134,9 @@
 | GET /api/readers              | page, size, q — часть ФИО                                  | 200, `{items: [читатель], total, page, size}`                                           | 401, 422      |
 | GET /api/readers/{id}         | —                                                          | 200, читатель, `stats {loans_total, on_hands, overdue, fines_total}`, все его выдачи     | 401, 404      |
 | GET /api/books                | page, size, q — часть названия или автора                  | 200, `{items: [книга и число экземпляров], total, page, size}`                          | 401, 422      |
-| GET /api/books/{id}           | —                                                          | 200, книга, `loans_total`, экземпляры с состоянием `free` / `on_loan` и текущей выдачей  | 401, 404      |
+| GET /api/books/{id}           | —                                                          | 200, книга, `loans_total`, экземпляры с состоянием `free` / `on_loan` и текущей выдачей, `files` — файлы книги по виду | 401, 404      |
+| GET /api/books/{id}/files/{kind} | kind: cover — обложка, scan — скан титульного листа  | 200, байты файла с его Content-Type                                                     | 401, 404, 422 |
+| PUT /api/books/{id}/files/{kind} | тело — байты файла; Content-Type: обложка — image/png, image/jpeg; скан — ещё application/pdf; до 10 МБ | 201 — файл добавлен, 200 — заменён; `{kind, content_type, size, sha256, url}` | 401, 404, 413, 415, 422 |
 | GET /api/summary              | —                                                          | 200, `{on_date, copies_total, on_hands, overdue, overdue_share, top_books[10]}`          | 401           |
 
 Выдача — `{id, issued_on, due_on, returned_on, status, overdue_days, fine, reader {id, full_name}, copy {id, inventory_no}, book {id, title, author}}`.

@@ -1,9 +1,20 @@
 {% extends "base.html" %}
 {% block title %}{{ book.title }}{% endblock %}
 {% block content %}
-<h1>{{ book.title }}</h1>
-<p>{{ book.author }} · {{ book.genre }} · {{ book.published_year }} · ISBN {{ book.isbn }}</p>
-<p>Выдач за всё время: <b>{{ book.loans_total }}</b> · <a href="/loans?book_id={{ book.id }}">все выдачи книги</a></p>
+<div class="book-head">
+  {% if book.files.cover %}
+  <img class="cover" src="{{ book.files.cover.url }}" alt="Обложка" width="160" height="240">
+  {% endif %}
+  <div>
+    <h1>{{ book.title }}</h1>
+    <p>{{ book.author }} · {{ book.genre }} · {{ book.published_year }} · ISBN {{ book.isbn }}</p>
+    <p>Выдач за всё время: <b>{{ book.loans_total }}</b> · <a href="/loans?book_id={{ book.id }}">все выдачи книги</a></p>
+    {% if book.files.scan %}
+    <p>Скан титульного листа: <a href="{{ book.files.scan.url }}">открыть</a>
+      ({{ (book.files.scan.size / 1024) | round(1) }} КБ)</p>
+    {% endif %}
+  </div>
+</div>
 <h2>Экземпляры</h2>
 <table>
   <tr><th>№</th><th>Инв. номер</th><th>Полка</th><th>Состояние</th><th></th></tr>
