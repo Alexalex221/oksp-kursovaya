@@ -6,7 +6,7 @@
 import { DURATION, RATE, SCENARIO, durationSeconds } from "../config.js";
 import { login, useSession } from "../flows/auth.js";
 import { prepare } from "../flows/pairs.js";
-import { librarianStep, loans, writesNeeded } from "../scenarios/profile.js";
+import { bookFile, librarianStep, loans, writesNeeded } from "../scenarios/profile.js";
 
 const step = (exec) => ({
   executor: "constant-arrival-rate", // открытая модель: темп не зависит от ответов
@@ -18,7 +18,7 @@ const step = (exec) => ({
   maxVUs: Math.max(100, RATE * 20),
 });
 
-const SCENARIOS = { mixed: step("mixed"), heavy: step("heavy") };
+const SCENARIOS = { mixed: step("mixed"), heavy: step("heavy"), files: step("files") };
 
 export const options = {
   scenarios: { [SCENARIO]: SCENARIOS[SCENARIO] },
@@ -46,4 +46,9 @@ export function mixed(data) {
 export function heavy(data) {
   useSession(data);
   loans();
+}
+
+export function files(data) {
+  useSession(data);
+  bookFile();
 }

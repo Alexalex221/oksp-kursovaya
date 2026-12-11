@@ -34,6 +34,13 @@ export function checkCard(response, name, field) {
   });
 }
 
+export function checkFile(response, name) {
+  return check(response, {
+    [`${name}: 200`]: (r) => r.status === 200,
+    [`${name}: изображение`]: (r) => r.status === 200 && r.headers["Content-Type"] === "image/png" && r.body.byteLength > 0,
+  });
+}
+
 // Запись: успешный код или отказ по правилам варианта — оба ответа правильные.
 export function checkWrite(response, name, status) {
   return check(response, {

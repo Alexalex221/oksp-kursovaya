@@ -3,7 +3,7 @@ import exec from "k6/execution";
 import { Counter } from "k6/metrics";
 
 import { BASE } from "../config.js";
-import { checkCard, checkPage, checkWrite } from "../validators/api.js";
+import { checkCard, checkFile, checkPage, checkWrite } from "../validators/api.js";
 
 // Профиль нагрузки: смена библиотекаря на абонементе. Вес — доля операции в общем
 // потоке запросов, сумма весов — 100. Одна итерация — один запрос. Обоснование
@@ -26,6 +26,8 @@ export const PROFILE = [
 const READERS = 3000;
 const BOOKS = 10000;
 const LOANS = 100000;
+const COVERS = 300;
+const SCANS = 30;
 
 const BOOK_WORDS = ["дом", "берег", "город", "сад", "путь", "ветер", "маяк", "остров",
   "Тихий", "Северный", "Забытый", "архив", "поезд", "Иванов", "Смирнов", "Орлов"];
@@ -99,6 +101,16 @@ function post(path, body, op) {
 export function loans() {
   const page = 1 + Math.floor(Math.random() * 3);
   checkPage(get(`/api/loans?page=${page}`, "loans"), "журнал");
+}
+
+export function bookFile() {
+  const kind = Math.random() < 0.8 ? "cover" : "scan";
+  const book = id(kind === "cover" ? COVERS : SCANS);
+  const response = http.get(`${BASE}/api/books/${book}/files/${kind}`, {
+    responseType: "binary",
+    tags: { operation: `file_${kind}`, profile: "librarian" },
+  });
+  checkFile(response, "файл книги");
 }
 
 function loansFiltered() {
