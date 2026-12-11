@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS loans (
     CHECK (returned_on IS NULL OR returned_on >= issued_on)
 );
 
+CREATE INDEX IF NOT EXISTS loans_issued_on_id_idx ON loans (issued_on DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS book_files (
     book_id      integer NOT NULL REFERENCES books (id),
     kind         text NOT NULL CHECK (kind IN ('cover', 'scan')),

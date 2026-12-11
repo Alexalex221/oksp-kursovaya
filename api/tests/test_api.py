@@ -18,8 +18,19 @@ CLEAN_READER = """
                       WHERE l.reader_id = r.id AND l.returned_on IS NULL AND l.due_on < current_date)
     ORDER BY id LIMIT 1 OFFSET $1
 """
+BUSY_BOOK = """
+    SELECT c.book_id FROM loans l JOIN copies c ON l.copy_id = c.id
+    GROUP BY c.book_id ORDER BY count(*) DESC, c.book_id LIMIT 1
+"""
+JOINED_TOTAL = """
+    SELECT count(*) FROM loans l
+    JOIN copies c ON l.copy_id = c.id
+    JOIN books b ON c.book_id = b.id
+    JOIN readers r ON l.reader_id = r.id
+    WHERE {}
+"""
 
-LOAN_FIELDS = {"id", "issued_on", "due_on", "returned_on", "status", "overdue_days", "fine",
+LOAN_FIELDS ={"id", "issued_on", "due_on", "returned_on", "status", "overdue_days", "fine",
                "reader", "copy", "book"}
 
 
@@ -80,6 +91,25 @@ def test_overdue_filter_returns_only_overdue_loans(authorized):
 def test_reader_filter_returns_only_that_reader(authorized):
     body = authorized.get("/api/loans", params={"reader_id": 3, "size": 100}).json()
     assert all(item["reader"]["id"] == 3 for item in body["items"])
+
+
+def test_book_filter_returns_only_that_book(authorized):
+    book_id = sql(BUSY_BOOK)
+    body = authorized.get("/api/loans", params={"book_id": book_id, "size": 100}).json()
+    assert body["total"] == sql(JOINED_TOTAL.format(f"c.book_id = {book_id}"))
+    assert all(item["book"]["id"] == book_id for item in body["items"])
+
+
+@pytest.mark.parametrize("params, where", [
+    ({}, "true"),
+    ({"status": "active"}, "l.returned_on IS NULL"),
+    ({"status": "overdue"}, "l.returned_on IS NULL AND l.due_on < current_date"),
+    ({"status": "returned"}, "l.returned_on IS NOT NULL"),
+    ({"reader_id": 3}, "l.reader_id = 3"),
+])
+def test_loans_total_matches_joined_count(authorized, params, where):
+    body = authorized.get("/api/loans", params={**params, "size": 1}).json()
+    assert body["total"] == sql(JOINED_TOTAL.format(where))
 
 
 def test_missing_loan_is_404(authorized):

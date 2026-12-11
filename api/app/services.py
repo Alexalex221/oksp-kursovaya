@@ -67,21 +67,25 @@ async def list_loans(
     book_id: int | None = None,
 ) -> dict:
     on = today()
-    query = _loans_query()
+    conditions = []
     if status == "active":
-        query = query.where(Loan.returned_on.is_(None))
+        conditions.append(Loan.returned_on.is_(None))
     elif status == "overdue":
-        query = query.where(Loan.returned_on.is_(None), Loan.due_on < on)
+        conditions += [Loan.returned_on.is_(None), Loan.due_on < on]
     elif status == "returned":
-        query = query.where(Loan.returned_on.is_not(None))
+        conditions.append(Loan.returned_on.is_not(None))
     if reader_id is not None:
-        query = query.where(Loan.reader_id == reader_id)
+        conditions.append(Loan.reader_id == reader_id)
     if book_id is not None:
-        query = query.where(Copy.book_id == book_id)
+        conditions.append(Loan.copy_id.in_(select(Copy.id).where(Copy.book_id == book_id)))
 
-    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    total = await session.scalar(select(func.count()).select_from(Loan).where(*conditions))
     rows = await session.execute(
-        query.order_by(Loan.issued_on.desc(), Loan.id.desc()).offset((page - 1) * size).limit(size)
+        _loans_query()
+        .where(*conditions)
+        .order_by(Loan.issued_on.desc(), Loan.id.desc())
+        .offset((page - 1) * size)
+        .limit(size)
     )
     return {
         "items": [loan_out(*row, on) for row in rows],
