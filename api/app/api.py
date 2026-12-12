@@ -2,6 +2,7 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -142,12 +143,7 @@ async def book_file(
     session: AsyncSession = Depends(get_session),
     _: Account = Depends(current_account),
 ):
-    meta, data = await services.get_book_file(session, book_id, kind)
-    return Response(
-        content=data,
-        media_type=meta["content_type"],
-        headers={"Content-Disposition": f'inline; filename="{services.file_name(meta, book_id)}"'},
-    )
+    return RedirectResponse(await services.book_file_link(session, book_id, kind), status_code=307)
 
 
 async def read_body(request: Request, limit: int) -> bytes:

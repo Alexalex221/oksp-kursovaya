@@ -61,6 +61,6 @@ CREATE TABLE IF NOT EXISTS book_files (
     content_type text NOT NULL,
     size         integer NOT NULL,
     sha256       text NOT NULL,
-    data         bytea NOT NULL,
+    object_key   text NOT NULL,
     PRIMARY KEY (book_id, kind)
 );

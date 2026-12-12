@@ -33,6 +33,11 @@ services:
       SECRET_KEY: ${SECRET_KEY:-changeme}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
+      S3_ENDPOINT: http://storage:9000
+      S3_PUBLIC_ENDPOINT: http://localhost:${S3_PORT:-9000}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-library}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-changeme123}
+      S3_BUCKET: ${S3_BUCKET:-aleksandr-alekseenko-files}
     ports:
       - "${APP_PORT:-8081}:8000"
     # py-spy подключается к процессу сервиса снаружи: нужно право ptrace
@@ -43,6 +48,24 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      storage:
+        condition: service_healthy
+
+  storage:
+    image: bitnamilegacy/minio:2025.4.22
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-library}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-changeme123}
+    ports:
+      - "${S3_PORT:-9000}:9000"
+      - "${S3_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - storage-data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   # Нагрузочные тесты: одноразовый контейнер, запускается по требованию
   # (docker compose run --rm k6 run /load/tests/...), в той же сети, что и сервис.
@@ -55,3 +78,4 @@ services:
 
 volumes:
   db-data:
+  storage-data:

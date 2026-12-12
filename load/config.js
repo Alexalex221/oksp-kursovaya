@@ -3,6 +3,7 @@
 //   docker compose run --rm k6 run -e SCENARIO=mixed -e RATE=64 -e DURATION=30s /load/tests/load.test.js
 
 export const BASE = __ENV.BASE || "http://api:8000";
+export const STORAGE = __ENV.STORAGE || "http://storage:9000";
 
 // Все испытания идут под одной учётной записью — той же, что и замеры этапа 1.
 export const USER = __ENV.USER || "librarian";

@@ -46,7 +46,7 @@ class BookFile(Base):
     content_type: Mapped[str]
     size: Mapped[int]
     sha256: Mapped[str]
-    data: Mapped[bytes] = mapped_column(deferred=True)
+    object_key: Mapped[str]
 
 
 class Copy(Base):

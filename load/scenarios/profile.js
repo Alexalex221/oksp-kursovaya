@@ -2,7 +2,7 @@ import http from "k6/http";
 import exec from "k6/execution";
 import { Counter } from "k6/metrics";
 
-import { BASE } from "../config.js";
+import { BASE, STORAGE } from "../config.js";
 import { checkCard, checkFile, checkPage, checkWrite } from "../validators/api.js";
 
 // Профиль нагрузки: смена библиотекаря на абонементе. Вес — доля операции в общем
@@ -106,10 +106,19 @@ export function loans() {
 export function bookFile() {
   const kind = Math.random() < 0.8 ? "cover" : "scan";
   const book = id(kind === "cover" ? COVERS : SCANS);
-  const response = http.get(`${BASE}/api/books/${book}/files/${kind}`, {
+  let response = http.get(`${BASE}/api/books/${book}/files/${kind}`, {
+    redirects: 0,
     responseType: "binary",
     tags: { operation: `file_${kind}`, profile: "librarian" },
   });
+  if (response.status === 307) {
+    const [, host, path] = /^https?:\/\/([^/]+)(\/.*)$/.exec(response.headers.Location);
+    response = http.get(`${STORAGE}${path}`, {
+      headers: { Host: host },
+      responseType: "binary",
+      tags: { operation: `storage_${kind}`, profile: "librarian" },
+    });
+  }
   checkFile(response, "файл книги");
 }
 

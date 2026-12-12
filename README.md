@@ -16,7 +16,7 @@
 
 - Docker 29 с Compose v2 — всё остальное работает в контейнерах;
 - образы: `python:3.12-slim` (Python 3.12, FastAPI 0.115, SQLAlchemy 2.0 + asyncpg),
-  `postgres:16-alpine`.
+  `postgres:16-alpine`, `bitnamilegacy/minio:2025.4.22`.
 
 ## Установка и запуск
 
@@ -49,9 +49,12 @@
 300 книг и скан титульного листа (PNG 1240×1754, около 1,3 МБ) у первых 30
 книг, в малом наполнении — 5 обложек и 2 скана. Каждый файл строится из номера
 книги и постоянного зерна (`db/files.py`), поэтому контрольная сумма файла не
-меняется от запуска к запуску. Объём файлов в базе:
+меняется от запуска к запуску.
+
+Файлы лежат в MinIO, бакет `aleksandr-alekseenko-files`, консоль — http://localhost:9001.
 
     docker compose exec api python db/manage.py files
+    docker compose exec api python db/manage.py move-files
 
 ## Переменные окружения
 
@@ -66,6 +69,11 @@
 | API_WORKERS       | число процессов сервиса (по умолчанию 1)          | 1                      |
 | DB_POOL_SIZE      | постоянных соединений в пуле одного процесса      | 10                     |
 | DB_MAX_OVERFLOW   | дополнительных соединений сверх пула              | 10                     |
+| S3_PORT           | порт хранилища MinIO на машине                    | 9000                   |
+| S3_CONSOLE_PORT   | порт консоли MinIO на машине                      | 9001                   |
+| S3_ACCESS_KEY     | пользователь хранилища                            | library                |
+| S3_SECRET_KEY     | пароль хранилища (не короче 8 символов)           | changeme123            |
+| S3_BUCKET         | бакет с файлами книг                              | aleksandr-alekseenko-files |
 
 ## Проверка работоспособности
 
@@ -135,7 +143,7 @@
 | GET /api/readers/{id}         | —                                                          | 200, читатель, `stats {loans_total, on_hands, overdue, fines_total}`, все его выдачи     | 401, 404      |
 | GET /api/books                | page, size, q — часть названия или автора                  | 200, `{items: [книга и число экземпляров], total, page, size}`                          | 401, 422      |
 | GET /api/books/{id}           | —                                                          | 200, книга, `loans_total`, экземпляры с состоянием `free` / `on_loan` и текущей выдачей, `files` — файлы книги по виду | 401, 404      |
-| GET /api/books/{id}/files/{kind} | kind: cover — обложка, scan — скан титульного листа  | 200, байты файла с его Content-Type                                                     | 401, 404, 422 |
+| GET /api/books/{id}/files/{kind} | kind: cover — обложка, scan — скан титульного листа  | 307, Location — временная ссылка MinIO на 5 минут; по ней хранилище отдаёт байты с Content-Type файла | 401, 404, 422 |
 | PUT /api/books/{id}/files/{kind} | тело — байты файла; Content-Type: обложка — image/png, image/jpeg; скан — ещё application/pdf; до 10 МБ | 201 — файл добавлен, 200 — заменён; `{kind, content_type, size, sha256, url}` | 401, 404, 413, 415, 422 |
 | GET /api/summary              | —                                                          | 200, `{on_date, copies_total, on_hands, overdue, overdue_share, top_books[10]}`          | 401           |
 

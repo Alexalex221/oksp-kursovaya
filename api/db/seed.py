@@ -10,6 +10,7 @@ import random
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from app import storage
 from app.config import settings
 from app.security import hash_password
 from db import files
@@ -217,11 +218,15 @@ def generate(size_name: str) -> dict[str, list[tuple]]:
 
 
 def file_rows(size: Size) -> list[tuple]:
+    storage.ensure_bucket()
     rows = []
     for kind, count in (("cover", size.covers), ("scan", size.scans)):
         for book_id in range(1, count + 1):
             content_type, data, sha256 = files.make(kind, book_id)
-            rows.append((book_id, kind, content_type, len(data), sha256, data))
+            key = storage.object_key(book_id, kind, sha256)
+            if not storage.exists(key):
+                storage.put(key, data, content_type)
+            rows.append((book_id, kind, content_type, len(data), sha256, key))
     return rows
 
 
@@ -231,7 +236,7 @@ COLUMNS = {
     "books": ["id", "title", "author", "isbn", "published_year", "genre"],
     "copies": ["id", "book_id", "inventory_no", "shelf", "acquired_on"],
     "loans": ["id", "copy_id", "reader_id", "issued_on", "due_on", "returned_on"],
-    "book_files": ["book_id", "kind", "content_type", "size", "sha256", "data"],
+    "book_files": ["book_id", "kind", "content_type", "size", "sha256", "object_key"],
 }
 
 

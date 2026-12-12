@@ -1,13 +1,13 @@
 """Операции над данными библиотеки. Общие для программного интерфейса и страниц."""
 
+import asyncio
 import hashlib
 from datetime import date
 
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
 
-from app import rules
+from app import rules, storage
 from app.models import Book, BookFile, Copy, Loan, Reader
 
 LOAN_STATUSES = ("active", "overdue", "returned")
@@ -259,13 +259,11 @@ def file_name(f: dict, book_id: int) -> str:
     return f"book-{book_id}-{f['kind']}.{FILE_EXTENSIONS.get(f['content_type'], 'bin')}"
 
 
-async def get_book_file(session: AsyncSession, book_id: int, kind: str) -> tuple[dict, bytes]:
-    f = await session.scalar(
-        select(BookFile).options(undefer(BookFile.data)).where(BookFile.book_id == book_id, BookFile.kind == kind)
-    )
+async def book_file_link(session: AsyncSession, book_id: int, kind: str) -> str:
+    f = await session.get(BookFile, (book_id, kind))
     if f is None:
         raise NotFound("файл не найден")
-    return file_out(f), f.data
+    return storage.link(f.object_key, file_name(file_out(f), book_id))
 
 
 async def put_book_file(
@@ -273,16 +271,22 @@ async def put_book_file(
 ) -> tuple[dict, bool]:
     if await session.scalar(select(Book.id).where(Book.id == book_id).with_for_update()) is None:
         raise NotFound("книга не найдена")
+    sha256 = hashlib.sha256(data).hexdigest()
+    key = storage.object_key(book_id, kind, sha256)
+    await asyncio.to_thread(storage.put, key, data, content_type)
     f = await session.get(BookFile, (book_id, kind))
     created = f is None
+    old_key = None if created else f.object_key
     if created:
         f = BookFile(book_id=book_id, kind=kind)
         session.add(f)
     f.content_type = content_type
     f.size = len(data)
-    f.sha256 = hashlib.sha256(data).hexdigest()
-    f.data = data
+    f.sha256 = sha256
+    f.object_key = key
     await session.commit()
+    if old_key and old_key != key:
+        await asyncio.to_thread(storage.remove, old_key)
     return file_out(f), created
 
 
